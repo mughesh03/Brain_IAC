@@ -1,0 +1,853 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.3cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage[obeyspaces,spaces]{url}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{fancyhdr}
+\usepackage{float}
+\usepackage{amsmath}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!60!black,citecolor=blue!50!black]{hyperref}
+
+% The assignment image lives in the repository root (one level above docs/).
+\graphicspath{{../}{./}}
+
+\definecolor{codebg}{RGB}{245,245,245}
+\definecolor{codeframe}{RGB}{200,200,200}
+\definecolor{taskblue}{RGB}{31,78,121}
+
+\lstdefinestyle{repo}{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{codeframe},
+  breaklines=true,
+  breakatwhitespace=false,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  xleftmargin=2pt,
+  xrightmargin=2pt,
+  aboveskip=0.8em,
+  belowskip=0.8em
+}
+\lstset{style=repo}
+
+\makeatletter\g@addto@macro\UrlBreaks{\do\.\do\-\do\=\do\[\do\(}\makeatother
+\DeclareUrlCommand\code{\urlstyle{tt}}
+\DeclareUrlCommand\fp{\urlstyle{tt}}
+\newcommand{\task}[1]{\textbf{\textcolor{taskblue}{Task~#1}}}
+
+\emergencystretch=3em
+\Urlmuskip=0mu
+\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.5em}
+\renewcommand{\arraystretch}{1.25}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small BrainIAC CN/MCI/AD --- Repository Manual}
+\fancyhead[R]{\small \thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancypagestyle{plain}{\fancyhf{}\renewcommand{\headrulewidth}{0pt}}
+
+\begin{document}
+
+%==============================================================
+% FIRST PAGE: title + the assignment brief image
+%==============================================================
+\thispagestyle{plain}
+\begin{center}
+  {\Huge\bfseries BrainIAC on CN/MCI/AD Slices}\\[0.5em]
+  {\Large Repository Manual}\\[0.3em]
+  {\large Folder layout, models, code-to-task map, and how to reproduce everything}\\[1.2em]
+  \rule{\textwidth}{0.6pt}\\[0.8em]
+  {\large\bfseries Assignment brief this repository implements}\\[0.8em]
+  \fbox{\includegraphics[width=0.93\textwidth]{image.png}}\\[1.0em]
+  \rule{\textwidth}{0.6pt}\\[0.8em]
+  \begin{minipage}{0.92\textwidth}
+  \small
+  \textbf{Code repository:} \url{https://github.com/mughesh03/Brain_IAC}\\
+  \textbf{Original paper:} \url{https://www.nature.com/articles/s41593-026-02202-6}\\
+  \textbf{Large files (checkpoints, data):} Dropbox link in Section~\ref{sec:download}\\
+  \textbf{Audience:} anyone who receives this repository and needs to understand and run all of it.
+  \end{minipage}
+\end{center}
+
+\newpage
+\tableofcontents
+\newpage
+
+%==============================================================
+\section{What this repository does}
+%==============================================================
+
+The assignment (shown on the first page) asks one scientific question:
+
+\begin{quote}
+\emph{Does a brain-MRI foundation model (BrainIAC), pretrained with contrastive learning, give transferable features for CN/MCI/AD classification, and does further contrastive adaptation on the provided dataset improve those features?}
+\end{quote}
+
+The repository answers it by running four tasks and comparing two encoders:
+
+\begin{enumerate}
+  \item \task{1} --- Load the pretrained BrainIAC encoder, freeze it, and extract a 768-dimensional feature vector for every MRI slice.
+  \item \task{2} --- Train a linear (logistic-regression) classifier on the frozen pretrained features for the three classes \textbf{CN, MCI, AD}, and evaluate it.
+  \item \task{3} --- Continue SimCLR-style contrastive learning on the \emph{training images only} to adapt the encoder to this dataset. The test set is never touched.
+  \item \task{4} --- Freeze the adapted encoder, extract features again, and repeat the linear probe from Task~2.
+\end{enumerate}
+
+Finally the metrics (accuracy, precision, recall, F1, AUROC, confusion matrix) of the \textbf{pretrained} and the \textbf{adapted} encoder are compared.
+
+\subsection{The result in one paragraph}
+
+On the held-out test set (293 slices), the pretrained encoder reaches 72.0\% accuracy and the adapted encoder reaches 75.4\% (+3.4 points); test macro-F1 rises from 0.717 to 0.752 and test AUROC from 0.857 to 0.863. On the validation split the gain is larger (71.9\% to 80.1\%). So continued contrastive learning \emph{did} improve transferability on this dataset. Full tables are in Section~\ref{sec:results}.
+
+\subsection{Vocabulary}
+
+\begin{description}[leftmargin=2.2cm,style=nextline]
+  \item[CN / MCI / AD] Cognitively Normal / Mild Cognitive Impairment / Alzheimer's Disease. Stored as integer labels \code{0}, \code{1}, \code{2}.
+  \item[Encoder / backbone] The 3D Vision Transformer (ViT) that turns an image into a 768-number feature vector.
+  \item[Frozen] Weights are not updated; the encoder is used only as a feature extractor.
+  \item[Linear probe] A single linear classifier trained on top of frozen features. It measures how good the features are.
+  \item[SimCLR] A self-supervised method: two random augmentations of the same image should have similar embeddings, and different images should not.
+  \item[Checkpoint (\code{.ckpt})] A saved file of model weights.
+  \item[Train / val / test] Train and val come from the official training array (80\%/20\% stratified split). Test is the official test array.
+\end{description}
+
+%==============================================================
+\section{Quick start for a new reader}
+%==============================================================
+
+\begin{enumerate}
+  \item Clone the repository.
+  \item Download the checkpoints and data from the Dropbox link (Section~\ref{sec:download}) and place them exactly as shown in Section~\ref{sec:layout}.
+  \item Install dependencies and run everything:
+\end{enumerate}
+
+\begin{lstlisting}[language=bash]
+pip install -r requirements.txt
+cd src
+
+# Option A: run Tasks 1-4 and print the comparison table
+python run_assignment_pipeline.py --batch-size 4 --val-fraction 0.2 --seed 0
+
+# Option B: skip the long fine-tuning if the adapted checkpoint is present
+python run_assignment_pipeline.py --skip-finetune
+
+# Option C: only the evaluation (Tasks 2 and 4) from existing checkpoints
+python test_linear_probe.py --batch-size 4 --val-fraction 0.2 --seed 0
+python compare_results.py
+\end{lstlisting}
+
+Add \code{--device cpu} to any extraction or fine-tuning command if no GPU is available. Fine-tuning on CPU is very slow; extraction on CPU is acceptable.
+
+%==============================================================
+\section{Repository layout and required folder structure}
+\label{sec:layout}
+%==============================================================
+
+\subsection{Target structure}
+
+This is how the folder must look on your machine for every script to work. Items marked \textbf{[Dropbox]} are \emph{not} in GitHub and must be downloaded; items marked \textbf{[generated]} are created by running the code.
+
+\begin{lstlisting}
+BrainIAC-main/                      <- repository root
+|-- README.md                       short usage guide + assignment checklist
+|-- LICENSE                         BrainIAC Research-Only License
+|-- requirements.txt                Python dependencies
+|-- .gitignore                      keeps big/cache files out of GitHub
+|-- image.png                       the assignment brief (first page of this manual)
+|-- docs/
+|   `-- BrainIAC_Repo_Manual.tex    this manual (LaTeX source)
+`-- src/                            ALL code lives here; run commands from here
+    |-- model.py                    ViT backbone definition + checkpoint loader
+    |-- load_brainiac.py            helper: build model and load a checkpoint
+    |-- simclr_loss.py              NT-Xent contrastive loss
+    |-- finetune_simclr.py          Task 3 + shared data/preprocessing utilities
+    |-- extract_features.py         Tasks 1 and 4 (feature extraction)
+    |-- linear_probe.py             Tasks 2 and 4 (linear classifier + metrics)
+    |-- test_linear_probe.py        runs Tasks 2 and 4 together
+    |-- compare_results.py          pretrained vs adapted comparison table
+    |-- run_assignment_pipeline.py  runs Tasks 1 -> 4 end to end
+    |-- checkpoints/                model weights
+    |   |-- BrainIAC.ckpt                          [Dropbox] pretrained foundation model
+    |   |-- BrainIAC_simclr_finetuned.ckpt         [Dropbox] best adapted model
+    |   `-- BrainIAC_simclr_finetuned_last.ckpt    [generated] last-epoch adapted model
+    |-- data/                       numpy arrays
+    |   |-- brain_train_image_final.npy            [Dropbox] (1657, 2, 100, 76)
+    |   |-- brain_train_label.npy                  [Dropbox] (1657,)
+    |   |-- brain_test_image_final.npy             [Dropbox] (293, 2, 100, 76)
+    |   `-- brain_test_label.npy                   [Dropbox] (293,)
+    |-- features/                   extracted 768-d features
+    |   |-- pretrained.npz                         [generated] Task 1 output
+    |   `-- adapted.npz                            [generated] Task 4 output
+    `-- results/                    metrics for the report
+        |-- pretrained/             [in GitHub] Task 2 output
+        |   |-- metrics.txt
+        |   |-- confusion_matrix_val.csv
+        |   `-- confusion_matrix_test.csv
+        `-- adapted/                [in GitHub] Task 4 output
+            |-- metrics.txt
+            |-- confusion_matrix_val.csv
+            `-- confusion_matrix_test.csv
+\end{lstlisting}
+
+\subsection{Rules that must hold}
+
+\begin{itemize}
+  \item \textbf{Run every command from inside \fp{src/}.} Paths such as \fp{checkpoints/BrainIAC.ckpt} and \fp{features/pretrained.npz} are relative to \fp{src/}.
+  \item \textbf{The four \fp{.npy} data files must sit directly in \fp{src/data/}.} \code{load_labeled_array} deliberately refuses to read anything outside that folder.
+  \item \textbf{Checkpoint file names are fixed} (they are hard-coded as defaults): \fp{BrainIAC.ckpt} and \fp{BrainIAC_simclr_finetuned.ckpt}.
+  \item The folders \fp{checkpoints/}, \fp{data/}, \fp{features/} are kept in Git through empty \fp{.gitkeep} files, so they exist after cloning even though their contents do not.
+\end{itemize}
+
+\subsection{Folder-by-folder description}
+
+\begin{longtable}{@{}p{3.2cm}p{4.2cm}p{7.6cm}@{}}
+\toprule
+\textbf{Folder} & \textbf{Contains} & \textbf{Purpose and notes}\\
+\midrule
+\endhead
+\fp{/} (root) & README, LICENSE, requirements, \fp{.gitignore}, \fp{image.png} & Project metadata. \fp{image.png} is the assignment brief reproduced on page~1 of this manual.\\
+\fp{docs/} & \fp{BrainIAC_Repo_Manual.tex} & This manual. Compile with \code{pdflatex} (Section~\ref{sec:compile}).\\
+\fp{src/} & All Python code & Single code folder. Working directory for every command.\\
+\fp{src/checkpoints/} & Three \fp{.ckpt} files, about 362~MB each & Model weights. Pretrained, best-adapted, last-adapted. Too large for GitHub (limit 100~MB).\\
+\fp{src/data/} & Four \fp{.npy} files & Images and labels. The training image file is about 100.7~MB, over GitHub's limit.\\
+\fp{src/features/} & \fp{pretrained.npz}, \fp{adapted.npz}, about 6~MB each & Cached 768-d feature vectors plus labels and split indices. Regenerable; ignored by Git.\\
+\fp{src/results/pretrained/} & \fp{metrics.txt}, two confusion-matrix CSVs & Task~2 outputs (pretrained encoder).\\
+\fp{src/results/adapted/} & \fp{metrics.txt}, two confusion-matrix CSVs & Task~4 outputs (adapted encoder).\\
+\fp{src/__pycache__/} & \fp{.pyc} files & Python bytecode cache. Auto-created; ignore.\\
+\fp{.ipynb_checkpoints/} (several) & Jupyter auto-saves & Created when the code was edited in Jupyter. Not needed; ignored by Git.\\
+\bottomrule
+\end{longtable}
+
+\subsection{What is and is not in GitHub}
+\label{sec:github}
+
+The \fp{.gitignore} excludes: \fp{*.ckpt}, \fp{*.pt}, \fp{*.pth}, \fp{*.npy}, \fp{*.npz}, \fp{__pycache__/}, \fp{.ipynb_checkpoints/}, virtual environments, and editor folders. Consequently:
+
+\begin{center}
+\begin{tabular}{@{}lp{9.5cm}@{}}
+\toprule
+\textbf{In GitHub} & Source code, README, LICENSE, requirements, results (\fp{metrics.txt} and CSVs), this manual, \fp{image.png}, \fp{.gitkeep} placeholders.\\
+\textbf{Not in GitHub} & Checkpoints, raw data arrays, feature files, caches. Obtain them from Dropbox or regenerate them.\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Download of large files}
+\label{sec:download}
+
+GitHub rejects files over 100~MB, so checkpoints and data are shared separately:
+
+{\Urlmuskip=0mu plus 2mu \url{https://www.dropbox.com/scl/fo/0ajukuwdtvej404iorjgf/ACmRsYirh_PXUq975fnoznw?rlkey=pgdo6lryibb5fefegoz9nj6nv&st=n3cm0zry&dl=0}}
+
+Place the downloaded files as follows.
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{File} & \textbf{Destination}\\
+\midrule
+\fp{BrainIAC.ckpt} & \fp{src/checkpoints/}\\
+\fp{BrainIAC_simclr_finetuned.ckpt} & \fp{src/checkpoints/}\\
+\fp{brain_train_image_final.npy} & \fp{src/data/}\\
+\fp{brain_train_label.npy} & \fp{src/data/}\\
+\fp{brain_test_image_final.npy} & \fp{src/data/}\\
+\fp{brain_test_label.npy} & \fp{src/data/}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\fp{BrainIAC_simclr_finetuned_last.ckpt} is only produced by Task~3 and is not required for evaluation.
+
+%==============================================================
+\section{The data}
+%==============================================================
+
+\subsection{Files, shapes, and class balance}
+
+\begin{center}
+\small
+\begin{tabular}{@{}p{5.3cm}llrp{3cm}@{}}
+\toprule
+\textbf{File} & \textbf{Shape} & \textbf{Type} & \textbf{Samples} & \textbf{Class counts (0/1/2)}\\
+\midrule
+\fp{brain_train_image_final.npy} & (1657, 2, 100, 76) & float32 & 1657 & ---\\
+\fp{brain_train_label.npy} & (1657,) & int64 & 1657 & 612 / 477 / 568\\
+\fp{brain_test_image_final.npy} & (293, 2, 100, 76) & float32 & 293 & ---\\
+\fp{brain_test_label.npy} & (293,) & int64 & 293 & 108 / 84 / 101\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Each sample is a \textbf{2-channel image of height 100 and width 76}. Labels follow the convention \code{0 = CN}, \code{1 = MCI}, \code{2 = AD}, as stated in the project README.
+
+\subsection{The train / validation / test split}
+
+\begin{center}
+\begin{tabular}{@{}lrp{3.6cm}p{6.6cm}@{}}
+\toprule
+\textbf{Split} & \textbf{Size} & \textbf{Source} & \textbf{Used for}\\
+\midrule
+Train & 1326 & 80\% of training array & contrastive training (Task~3), fitting the linear probe (Tasks 2, 4)\\
+Validation & 331 & 20\% of training array & contrastive validation loss and checkpoint selection (Task~3), reporting (Tasks 2, 4)\\
+Test & 293 & official test array & final reporting only; \textbf{never used for training}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The split is computed by \code{stratified_split(labels, val_fraction=0.2, seed=0)}, which shuffles indices within each class using \code{numpy.random.RandomState(seed)} so class proportions are preserved. Because the same function, fraction, and seed are used everywhere, \textbf{fine-tuning and the probes see exactly the same train/validation partition.}
+
+\subsection{Leakage protection built into the code}
+
+\begin{itemize}
+  \item \code{assert_splits_disjoint} (in \fp{finetune_simclr.py}) checks that train and validation indices do not overlap, that they cover the whole training array, and that no two splits share an identical anatomical slice (MD5 hash of channel~1).
+  \item \code{assert_feature_splits_disjoint} (in \fp{linear_probe.py}) refuses a feature file in which any identical 768-d vector appears in more than one split.
+  \item The test arrays are loaded by the fine-tuning script only so the check above can run; they are never passed to the optimizer.
+\end{itemize}
+
+\subsection{Important data finding: channel 0 is a label leak}
+
+As documented in \code{prepare_slice}, channel~0 of every slice is \emph{constant within a class}, in both the training and the test arrays. Feeding it to the encoder would let the classifier read the label directly. Therefore \textbf{only channel~1 (the anatomical slice) is used}, standardized to zero mean and unit variance per slice. This design choice is deliberate and applies to every task.
+
+%==============================================================
+\section{Models available}
+\label{sec:models}
+%==============================================================
+
+\subsection{The encoder architecture (shared by all checkpoints)}
+
+Defined in \fp{src/model.py} as \code{ViTBackboneNet}, built on the MONAI 3D Vision Transformer:
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Property} & \textbf{Value}\\
+\midrule
+Network & \code{monai.networks.nets.ViT} (3D ViT)\\
+Input channels & 1\\
+Input size & 96 x 96 x 96\\
+Patch size & 16 x 16 x 16 (so 6 x 6 x 6 = 216 tokens)\\
+Hidden size & 768\\
+Transformer layers & 12\\
+Attention heads & 12\\
+MLP dimension & 3072\\
+Output used as feature & first token, \code{features[0][:, 0]}, shape (batch, 768)\\
+Loading & \code{strict=True}; keys starting with \code{backbone.} in the checkpoint\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The first token is used because, as noted in \fp{model.py}, this checkpoint has no separate class token.
+
+\subsection{Projection head (only used during fine-tuning)}
+
+\code{ProjectionHead} in \fp{finetune_simclr.py}: \code{Linear(768,768,bias=False) -> BatchNorm1d -> ReLU -> Linear(768,2048,bias=False) -> BatchNorm1d}. It maps the 768-d feature to a 2048-d embedding on which the contrastive loss is computed. It is stored inside the checkpoints but \textbf{is not used for feature extraction or classification}; the linear probes use the raw 768-d encoder output.
+
+\subsection{The three checkpoint files}
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}p{3.7cm}X X X@{}}
+\toprule
+ & \textbf{\fp{BrainIAC.ckpt}} & \textbf{\fp{BrainIAC_simclr_finetuned.ckpt}} & \textbf{\fp{BrainIAC_simclr_finetuned_last.ckpt}}\\
+\midrule
+\textbf{Role} & Pretrained foundation model (starting point) & \textbf{Best} adapted model & \textbf{Last-epoch} adapted model\\
+\textbf{Made by} & Original BrainIAC authors (PyTorch Lightning) & Task~3 (this repo) & Task~3 (this repo)\\
+\textbf{Saved when} & --- & Validation contrastive loss improves & Overwritten every epoch\\
+\textbf{Epoch stored (0-indexed)} & 18 & 70 & 99\\
+\textbf{Validation contrastive loss} & --- & \textbf{10.41} & 11.70\\
+\textbf{Size} & about 362~MB & about 362~MB & about 362~MB\\
+\textbf{Used for} & Tasks 1 and 2 & \textbf{Tasks 4 (adapted features)} & not used for the reported results\\
+\textbf{In Dropbox} & yes & yes & no (regenerable)\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Recorded metadata in the checkpoints:
+
+\begin{itemize}
+  \item \fp{BrainIAC.ckpt}: Lightning checkpoint with \code{max_epochs=200}, \code{lr=0.0005}, \code{weight_decay=3e-5}, \code{momentum=0.9}, \code{temperature=0.1}.
+  \item \fp{BrainIAC_simclr_finetuned.ckpt} and \fp{..._last.ckpt}: custom dictionaries with \code{epoch}, \code{train_contrastive_loss}, \code{val_contrastive_loss}, \code{train_idx}, \code{val_idx}, \code{state_dict}, and \code{hyper_parameters} (\code{lr=1e-4}, \code{weight_decay=3e-5}, \code{temperature=0.1}, \code{batch_size=128}, \code{val_fraction=0.2}, \code{seed=0}).
+\end{itemize}
+
+\subsubsection*{Best versus last: the rule}
+
+During Task~3 the following happens after every epoch (\code{finetune_simclr.py}, \code{main()}):
+
+\begin{enumerate}
+  \item \fp{..._last.ckpt} is \emph{always} overwritten with the current weights.
+  \item If the validation contrastive loss is lower than any previous epoch, \fp{BrainIAC_simclr_finetuned.ckpt} is overwritten too.
+\end{enumerate}
+
+So the un-suffixed file is the best-validation snapshot (epoch 70 here), while \fp{_last} is just wherever training stopped (epoch 99). Their weights therefore differ.
+
+\subsubsection*{Which checkpoint produced which feature file (verified)}
+
+To remove any doubt, a few test slices were re-embedded with each checkpoint and compared with the stored feature files (maximum absolute difference of the 768-d vectors):
+
+\begin{center}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Checkpoint re-run} & \textbf{vs \fp{adapted.npz}} & \textbf{vs \fp{pretrained.npz}}\\
+\midrule
+\fp{BrainIAC_simclr_finetuned.ckpt} & $6\times10^{-5}$ (match) & 2.61\\
+\fp{BrainIAC_simclr_finetuned_last.ckpt} & 0.047 (no match) & 2.63\\
+\fp{BrainIAC.ckpt} & 2.61 & $2\times10^{-4}$ (match)\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Conclusion: \textbf{\fp{adapted.npz} and \fp{results/adapted/} come from \fp{BrainIAC_simclr_finetuned.ckpt} (best), and \fp{pretrained.npz} and \fp{results/pretrained/} come from \fp{BrainIAC.ckpt}.}
+
+\subsection{The classifier (not a checkpoint)}
+
+The ``linear probe'' is a scikit-learn \code{StandardScaler} followed by \code{LogisticRegression(max_iter=2000, random_state=seed)}, trained on the 1326 training features and scored on validation and test. It is re-fitted each time and not saved to disk; the saved outputs are the metrics and confusion matrices.
+
+\subsection{A note on the training settings}
+
+The README example for Task~3 lists \code{--epochs 50 --batch-size 8}. The \emph{saved} checkpoints, however, record \code{batch_size=128} and reach epoch index 99 (that is, 100 epochs). They were therefore trained with settings different from the README example. When re-running Task~3, expect slightly different numbers, and pass the arguments you intend to use explicitly. The reported results correspond to the provided checkpoints, not to the README defaults.
+
+%==============================================================
+\section{Which code belongs to which task}
+\label{sec:codemap}
+%==============================================================
+
+\subsection{Overview map}
+
+\begin{center}
+\begin{tikzpicture}[
+    node distance=7mm and 9mm,
+    box/.style={rectangle,rounded corners,draw=taskblue,thick,fill=taskblue!8,align=center,minimum width=3.4cm,minimum height=1.0cm,font=\small},
+    file/.style={rectangle,draw=gray,fill=white,align=center,font=\footnotesize\ttfamily,minimum width=3.2cm,minimum height=0.7cm},
+    arr/.style={-{Stealth[length=2.2mm]},thick}
+]
+\node[box] (t1) {Task 1\\Pretrained\\feature extraction};
+\node[box,right=of t1] (t2) {Task 2\\Linear probe\\(pretrained)};
+\node[box,below=of t1] (t3) {Task 3\\SimCLR\\fine-tuning};
+\node[box,right=of t3] (t4a) {Task 4a\\Adapted feature\\extraction};
+\node[box,right=of t4a] (t4b) {Task 4b\\Linear probe\\(adapted)};
+\node[file,above=3mm of t1] (f1) {extract\_features.py};
+\node[file,above=3mm of t2] (f2) {linear\_probe.py};
+\node[file,below=3mm of t3] (f3) {finetune\_simclr.py};
+\node[file,below=3mm of t4a] (f4) {extract\_features.py};
+\node[file,below=3mm of t4b] (f5) {linear\_probe.py};
+\draw[arr] (t1) -- (t2);
+\draw[arr] (t3) -- (t4a);
+\draw[arr] (t4a) -- (t4b);
+\draw[arr,dashed] (t1) -- (t3) node[midway,left,font=\scriptsize]{BrainIAC.ckpt};
+\end{tikzpicture}
+\end{center}
+
+\subsection{Task-to-script table}
+
+\begin{longtable}{@{}p{1.6cm}p{3.7cm}p{4.2cm}p{5.5cm}@{}}
+\toprule
+\textbf{Task} & \textbf{Main script} & \textbf{Reads} & \textbf{Writes}\\
+\midrule
+\endhead
+\task{1} & \fp{extract_features.py} & \fp{checkpoints/BrainIAC.ckpt}, \fp{data/*.npy} & \fp{features/pretrained.npz}\\
+\task{2} & \fp{linear_probe.py} & \fp{features/pretrained.npz} & \fp{results/pretrained/metrics.txt}, \fp{confusion_matrix_val.csv}, \fp{confusion_matrix_test.csv}\\
+\task{3} & \fp{finetune_simclr.py} & \fp{checkpoints/BrainIAC.ckpt}, train arrays & \fp{checkpoints/BrainIAC_simclr_finetuned.ckpt} (best), \fp{..._last.ckpt}\\
+\task{4a} & \fp{extract_features.py} & \fp{checkpoints/BrainIAC_simclr_finetuned.ckpt} & \fp{features/adapted.npz}\\
+\task{4b} & \fp{linear_probe.py} & \fp{features/adapted.npz} & \fp{results/adapted/*}\\
+Tasks 2+4 together & \fp{test_linear_probe.py} & both checkpoints / feature files & both \fp{results/} sub-folders\\
+Report & \fp{compare_results.py} & both \fp{metrics.txt} files & printed table (stdout)\\
+All tasks & \fp{run_assignment_pipeline.py} & everything above & everything above\\
+\bottomrule
+\end{longtable}
+
+Note that Task~1 and Task~4a use the \emph{same script} with a different \code{--checkpoint}; likewise Task~2 and Task~4b use the same script with different input and output paths. This guarantees both encoders are evaluated identically.
+
+\subsection{Support modules (used by several tasks)}
+
+\begin{longtable}{@{}p{3.6cm}p{11.4cm}@{}}
+\toprule
+\textbf{File} & \textbf{Role}\\
+\midrule
+\endhead
+\fp{model.py} & Defines \code{ViTBackboneNet}: builds the 3D ViT, loads \code{backbone.*} weights from a checkpoint, and returns the 768-d first-token feature in \code{forward}.\\
+\fp{load_brainiac.py} & \code{load_brainiac(checkpoint_path, device)}: instantiates \code{ViTBackboneNet} and moves it to a device. Can also be run directly to check that a checkpoint loads.\\
+\fp{simclr_loss.py} & \code{add_contrastive_loss}: the NT-Xent loss ported from Google's SimCLR (TF2) to PyTorch. Used only by Task~3.\\
+\fp{finetune_simclr.py} & Besides Task~3, it holds the \emph{shared utilities} imported by \fp{extract_features.py}: file paths, \code{prepare_slice}, \code{resize_full}, \code{channels_to_volume}, \code{load_labeled_array}, \code{stratified_split}, \code{assert_splits_disjoint}.\\
+\bottomrule
+\end{longtable}
+
+\subsection{Per-script details}
+
+\subsubsection{\texttt{extract\_features.py} --- Tasks 1 and 4a}
+
+Loads one checkpoint, freezes every parameter, switches to \code{eval()} mode, and embeds the train, validation, and test slices with \code{torch.no_grad()}. If the GPU runs out of memory it automatically falls back to CPU. It stores everything in one \fp{.npz}:
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Key} & \textbf{Shape} & \textbf{Meaning}\\
+\midrule
+\code{train_features} & (1326, 768) & features of the training split\\
+\code{train_labels} & (1326,) & labels for the above\\
+\code{val_features} & (331, 768) & features of the validation split\\
+\code{val_labels} & (331,) & labels\\
+\code{test_features} & (293, 768) & features of the official test set\\
+\code{test_labels} & (293,) & labels\\
+\code{train_idx}, \code{val_idx} & (1326,), (331,) & row indices into the training array\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{lstlisting}[language=bash]
+python extract_features.py --checkpoint checkpoints/BrainIAC.ckpt \
+  --output features/pretrained.npz --batch-size 4 --val-fraction 0.2 --seed 0
+\end{lstlisting}
+
+Arguments: \code{--checkpoint} (required), \code{--output} (required), \code{--batch-size} (default 4), \code{--val-fraction} (0.2), \code{--seed} (0), \code{--device} (cuda if available, else cpu).
+
+\subsubsection{\texttt{linear\_probe.py} --- Tasks 2 and 4b}
+
+Fits \code{StandardScaler} on the training features, trains \code{LogisticRegression}, then scores validation and test. Metrics are \textbf{macro-averaged} over the three classes; AUROC is one-vs-rest macro. It exposes \code{evaluate_probe(features_path, output_dir, seed)}, which \fp{test_linear_probe.py} imports.
+
+\begin{lstlisting}[language=bash]
+python linear_probe.py --features features/pretrained.npz \
+  --output-dir results/pretrained --seed 0
+\end{lstlisting}
+
+Outputs per run: \fp{metrics.txt} (val block then test block), \fp{confusion_matrix_val.csv}, \fp{confusion_matrix_test.csv}. Confusion matrices have rows = true class and columns = predicted class, ordered CN, MCI, AD.
+
+\subsubsection{\texttt{finetune\_simclr.py} --- Task 3}
+
+\begin{enumerate}
+  \item Loads the train arrays, makes the stratified split, runs the leakage assertions.
+  \item Builds \code{SimCLRBrainIAC} = encoder + projection head, initialised from \fp{BrainIAC.ckpt}. All weights are trainable unless \code{--freeze-encoder} is given.
+  \item For each image creates two random augmented views (Section~\ref{sec:aug}), embeds both, and minimises the NT-Xent loss (Section~\ref{sec:loss}).
+  \item Optimiser: AdamW. Learning-rate schedule: linear warm-up for \code{--warmup-epochs}, then cosine decay.
+  \item After each epoch computes the validation contrastive loss (no gradient updates) and saves checkpoints (best / last rule above).
+\end{enumerate}
+
+\begin{longtable}{@{}p{3.6cm}p{2.2cm}p{9.2cm}@{}}
+\toprule
+\textbf{Argument} & \textbf{Default} & \textbf{Meaning}\\
+\midrule
+\endhead
+\code{--epochs} & 50 & number of epochs\\
+\code{--batch-size} & 8 & images per batch (must be at least 2; two views each)\\
+\code{--lr} & 1e-4 & peak learning rate\\
+\code{--weight-decay} & 3e-5 & AdamW weight decay\\
+\code{--temperature} & 0.1 & contrastive temperature (same as BrainIAC pretraining)\\
+\code{--warmup-epochs} & 5 & linear warm-up length\\
+\code{--num-workers} & 0 & DataLoader workers\\
+\code{--seed} & 0 & random seed\\
+\code{--val-fraction} & 0.2 & validation share of the training array\\
+\code{--freeze-encoder} & off & train only the projection head\\
+\code{--max-steps} & 0 & stop after N training steps (0 = run all epochs); useful for smoke tests\\
+\code{--device} & auto & cuda if available else cpu\\
+\bottomrule
+\end{longtable}
+
+\begin{lstlisting}[language=bash]
+python finetune_simclr.py --epochs 50 --batch-size 8 --lr 0.0001 \
+  --weight-decay 0.00003 --temperature 0.1 --warmup-epochs 5 \
+  --val-fraction 0.2 --seed 0
+\end{lstlisting}
+
+A quick smoke test (a few steps only): \code{python finetune_simclr.py --max-steps 5 --device cpu}. \textbf{Warning:} any run overwrites the two fine-tuned checkpoints in \fp{src/checkpoints/}. Back up \fp{BrainIAC_simclr_finetuned.ckpt} before experimenting.
+
+\subsubsection{\texttt{test\_linear\_probe.py} --- Tasks 2 and 4 together}
+
+Convenience wrapper: for the pretrained and the adapted checkpoint it (optionally) extracts features and then calls \code{evaluate_probe}, pretty-printing the report for each. Output folders default to \fp{results/pretrained/} and \fp{results/adapted/}.
+
+\begin{lstlisting}[language=bash]
+python test_linear_probe.py --batch-size 4 --val-fraction 0.2 --seed 0
+python test_linear_probe.py --skip-extract      # reuse existing .npz files
+\end{lstlisting}
+
+Extra arguments: \code{--pretrained-checkpoint}, \code{--adapted-checkpoint}, \code{--pretrained-features}, \code{--adapted-features}, \code{--output-dir}. To evaluate the \emph{last} checkpoint instead of the best, pass \code{--adapted-checkpoint checkpoints/BrainIAC_simclr_finetuned_last.ckpt}.
+
+\subsubsection{\texttt{compare\_results.py} --- reporting}
+
+Parses the two \fp{metrics.txt} files and prints a side-by-side table (pretrained, adapted, delta) for validation and test, followed by a one-line conclusion about the change in test accuracy. Run \code{python compare_results.py}.
+
+\subsubsection{\texttt{run\_assignment\_pipeline.py} --- everything}
+
+Executes, in order: extract (pretrained), probe (pretrained), fine-tune, extract (adapted), probe (adapted), compare. Options: \code{--batch-size}, \code{--val-fraction}, \code{--seed}, \code{--device}, \code{--skip-finetune} (use the existing adapted checkpoint), \code{--finetune-epochs} (default 50).
+
+%==============================================================
+\section{How the pipeline works internally}
+%==============================================================
+
+\subsection{Preprocessing (identical for every task)}
+
+For one stored sample of shape $(2,100,76)$:
+
+\begin{enumerate}
+  \item \textbf{\code{prepare_slice}}: keep channel~1 only $\rightarrow$ shape $(1,100,76)$; subtract its mean and divide by its standard deviation (floor $10^{-6}$).
+  \item \textbf{\code{resize_full}} (evaluation) or \textbf{\code{augment_view}} (fine-tuning): bilinear resize to $96\times96$.
+  \item \textbf{\code{channels_to_volume}}: trilinear resize to $96\times96\times96$ so the 3D ViT receives its expected input $(1,96,96,96)$. Since the slice has depth~1, the slice is effectively replicated along the depth axis.
+\end{enumerate}
+
+(The docstring of \code{channels_to_volume} still mentions a 2-channel input; that text predates the switch to a single channel, but the code path described above is what runs.)
+
+\subsection{SimCLR augmentations (Task 3 only)}
+\label{sec:aug}
+
+Each training image yields two independent views; every view applies:
+
+\begin{center}
+\begin{tabular}{@{}lp{9.5cm}@{}}
+\toprule
+\textbf{Augmentation} & \textbf{Details}\\
+\midrule
+Random resized crop & area fraction 0.08--1.0, aspect ratio 3/4--4/3, bilinear resize to $96\times96$\\
+Horizontal flip & probability 0.5\\
+Colour distortion & probability 0.8; brightness (multiplicative) and contrast, each $\pm0.8$, random order. Saturation/hue/greyscale are omitted because the data is not RGB\\
+Gaussian blur & probability 0.5; $\sigma\in[0.1,2.0]$; kernel $\max(\lfloor96/10\rfloor,3)=9$\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Evaluation and feature extraction use \emph{no} augmentation.
+
+\subsection{Contrastive loss (NT-Xent)}
+\label{sec:loss}
+
+For a batch of $N$ images the two views are stacked ($2N$ embeddings), L2-normalised, and compared with temperature $\tau=0.1$. Each embedding's positive is the other view of the same image; the other $2N-2$ embeddings are negatives, and self-similarity is masked out. The returned value is the sum of the two directed cross-entropy terms:
+\[
+\mathcal{L}=\mathcal{L}_{a\rightarrow b}+\mathcal{L}_{b\rightarrow a},\qquad
+\mathcal{L}_{a\rightarrow b}=\operatorname{CE}\!\Big(\big[\tfrac{z_a z_b^\top}{\tau},\ \tfrac{z_a z_a^\top}{\tau}-\infty\cdot I\big],\ \text{diag}\Big).
+\]
+Because it is a sum of two terms, its absolute values (about 10--12 in the checkpoints) are larger than a single cross-entropy; compare them only with each other.
+
+\subsection{Metrics reported}
+
+All computed by scikit-learn on the three classes:
+
+\begin{itemize}
+  \item \textbf{Accuracy}: fraction of correct predictions.
+  \item \textbf{Precision, Recall, F1}: computed per class and \emph{macro}-averaged (unweighted mean over CN, MCI, AD).
+  \item \textbf{AUROC}: one-vs-rest, macro-averaged, from predicted class probabilities.
+  \item \textbf{Confusion matrix}: $3\times3$, rows true, columns predicted, class order [CN, MCI, AD].
+\end{itemize}
+
+%==============================================================
+\section{Results}
+\label{sec:results}
+%==============================================================
+
+These are the numbers stored in \fp{src/results/} and printed by \fp{compare_results.py}. Seed 0, validation fraction 0.2.
+
+\subsection{Metric comparison}
+
+\begin{center}
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+\textbf{Split} & \textbf{Metric} & \textbf{Pretrained} & \textbf{Adapted} & \textbf{Change}\\
+\midrule
+\multirow{5}{*}{Validation (331)} & Accuracy  & 0.7190 & 0.8006 & +0.0816\\
+ & Precision & 0.7211 & 0.8006 & +0.0795\\
+ & Recall    & 0.7161 & 0.7982 & +0.0821\\
+ & F1        & 0.7164 & 0.7980 & +0.0816\\
+ & AUROC     & 0.8700 & 0.9025 & +0.0325\\
+\midrule
+\multirow{5}{*}{\textbf{Test (293)}} & Accuracy  & 0.7201 & 0.7543 & +0.0342\\
+ & Precision & 0.7170 & 0.7568 & +0.0398\\
+ & Recall    & 0.7176 & 0.7509 & +0.0333\\
+ & F1        & 0.7172 & 0.7524 & +0.0352\\
+ & AUROC     & 0.8571 & 0.8625 & +0.0054\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Confusion matrices (rows = true, columns = predicted; order CN, MCI, AD)}
+
+\begin{center}
+\renewcommand{\arraystretch}{1.1}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+ & \textbf{Pretrained} & \textbf{Adapted}\\
+\midrule
+\textbf{Validation} &
+$\begin{bmatrix}99&11&12\\12&67&16\\29&13&72\end{bmatrix}$ &
+$\begin{bmatrix}107&5&10\\11&75&9\\16&15&83\end{bmatrix}$\\[1.2em]
+\textbf{Test} &
+$\begin{bmatrix}82&14&12\\8&58&18\\16&14&71\end{bmatrix}$ &
+$\begin{bmatrix}90&7&11\\10&61&13\\21&10&70\end{bmatrix}$\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Per-class recall on the test set (derived from the matrices)}
+
+\begin{center}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Class} & \textbf{Pretrained} & \textbf{Adapted}\\
+\midrule
+CN  (n=108) & 82/108 = 0.759 & 90/108 = 0.833\\
+MCI (n=84)  & 58/84 = 0.690 & 61/84 = 0.726\\
+AD  (n=101) & 71/101 = 0.703 & 70/101 = 0.693\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Interpretation}
+
+\begin{itemize}
+  \item Adaptation improved every reported metric on both splits. The improvement on validation is more than twice as large as on test; one possible reason is that the (label-free) contrastive validation loss on these same validation images was used to pick the adapted checkpoint, so validation may be mildly optimistic. \textbf{The test numbers are the fair estimate.}
+  \item On the test set the gain comes mainly from CN and MCI. AD recall is essentially unchanged (0.703 to 0.693), and AUROC improves only slightly (+0.005), so the benefit is clearest in hard-decision accuracy rather than in ranking quality.
+  \item CN is the easiest class for both encoders. For the pretrained encoder MCI has the lowest recall (0.690); after adaptation MCI rises to 0.726 and AD becomes the weakest class (0.693). Many errors are between neighbouring clinical stages (CN/MCI and MCI/AD), which is expected.
+\end{itemize}
+
+\subsection{Honest limitations}
+
+\begin{itemize}
+  \item A single seed and a single split: no confidence intervals. A +3.4 point test gain on 293 slices is suggestive but not statistically established. Repeating with several seeds would strengthen the claim.
+  \item The data are \textbf{2D slices} lifted to a pseudo-3D volume by replicating the slice, whereas BrainIAC was pretrained on true 3D volumes. This domain gap affects both encoders equally.
+  \item Slices from the same subject may appear in both train and test if the original dataset did not split by subject; the code can only detect identical slices, not identical subjects.
+  \item The assignment's wider question (MRI foundation model versus models pretrained on natural images) is \textbf{not} tested in this repository; no ImageNet-style baseline is trained here. It must be argued from the paper. The experiments here quantify only the effect of continued contrastive adaptation.
+\end{itemize}
+
+%==============================================================
+\section{Environment and setup}
+%==============================================================
+
+\subsection{Dependencies}
+
+\fp{requirements.txt}: \code{torch}, \code{monai==1.3.2}, \code{einops}, \code{numpy}, \code{scikit-learn}. Python 3.12 and 3.14 bytecode both appear in the cache, so recent Python 3 versions have been used. Install a PyTorch build matching your hardware from \url{https://pytorch.org} if you want GPU support.
+
+\begin{lstlisting}[language=bash]
+python -m venv .venv
+.venv\Scripts\activate            # Windows PowerShell
+pip install -r requirements.txt
+\end{lstlisting}
+
+\subsection{Hardware}
+
+\begin{itemize}
+  \item \textbf{Feature extraction} (Tasks 1, 4a): works on CPU (about 1950 volumes of size $96^3$ through a 12-layer ViT; slow but feasible) and is much faster on GPU. Use \code{--batch-size 4} or lower if memory is tight.
+  \item \textbf{Fine-tuning} (Task 3): GPU strongly recommended.
+  \item \textbf{Linear probe} (Tasks 2, 4b): seconds on CPU.
+\end{itemize}
+
+\subsection{Common problems}
+
+\begin{longtable}{@{}p{5.6cm}p{9.4cm}@{}}
+\toprule
+\textbf{Message / symptom} & \textbf{Cause and fix}\\
+\midrule
+\endhead
+\code{Missing checkpoint: ...} & The \fp{.ckpt} is not in \fp{src/checkpoints/}. Download from Dropbox.\\
+\code{Missing required file: ...data/...npy} & Data files not in \fp{src/data/}, or run from the wrong directory.\\
+\code{Refusing to read outside ...data} & Image/label path is not directly inside \fp{src/data/}.\\
+\code{identical feature rows appear in more than one split} & Features were extracted from data that still contains duplicate slices or the old channel-0 input. Re-extract with the current code.\\
+\code{CUDA ran out of memory ... Falling back to CPU} & Another process holds the GPU. Extraction continues on CPU automatically; or pass \code{--device cpu}.\\
+\code{--batch-size must be at least 2} & SimCLR needs at least two images per batch to form negatives.\\
+\code{No batches were run} & Batch size too large for the split with \code{drop_last}; lower it.\\
+\code{ImportError: evaluate_probe} & Use the current \fp{linear_probe.py}, which defines it.\\
+Git push rejected (file over 100~MB) & A checkpoint or \fp{.npy} was staged. Make sure \fp{.gitignore} is present; run \code{git rm -r --cached src/checkpoints src/data}.\\
+\bottomrule
+\end{longtable}
+
+\subsection{Reproducing a number from scratch}
+
+\begin{lstlisting}[language=bash]
+cd src
+python extract_features.py --checkpoint checkpoints/BrainIAC.ckpt \
+   --output features/pretrained.npz --seed 0 --val-fraction 0.2
+python linear_probe.py --features features/pretrained.npz \
+   --output-dir results/pretrained --seed 0
+python extract_features.py --checkpoint checkpoints/BrainIAC_simclr_finetuned.ckpt \
+   --output features/adapted.npz --seed 0 --val-fraction 0.2
+python linear_probe.py --features features/adapted.npz \
+   --output-dir results/adapted --seed 0
+python compare_results.py
+\end{lstlisting}
+
+This reproduces the Section~\ref{sec:results} tables exactly (to the printed precision) without retraining anything, since it uses the provided checkpoints.
+
+%==============================================================
+\section{Working with Git and GitHub}
+%==============================================================
+
+\begin{itemize}
+  \item Primary repository: \url{https://github.com/mughesh03/Brain_IAC} (branch \code{main}).
+  \item The \fp{.gitignore} keeps checkpoints, data, features, and caches out of version control (Section~\ref{sec:github}).
+  \item To publish additional files: \code{git add <files>}, \code{git commit -m "..."}, \code{git push}. Avoid \code{git add .} unless you have confirmed that \code{git status} lists no \fp{.ckpt} or \fp{.npy} files.
+  \item To remove a folder from GitHub but keep it locally: \code{git rm -r --cached <folder>}, add it to \fp{.gitignore}, commit, push.
+  \item Git does not store empty folders; the three \fp{.gitkeep} files are what preserve \fp{checkpoints/}, \fp{data/}, and \fp{features/}.
+\end{itemize}
+
+%==============================================================
+\section{Licence and attribution}
+%==============================================================
+
+The repository carries the \textbf{BrainIAC Research-Only License} (Mass General Brigham and contributors): use, copying, modification, and distribution are permitted solely for non-commercial academic research and education; commercial use requires a separate written licence. Read the \fp{LICENSE} file before redistributing. The pretrained model and method come from the BrainIAC paper (\url{https://www.nature.com/articles/s41593-026-02202-6}); the NT-Xent loss follows Google Research's SimCLR (\code{tf2/objective.py}).
+
+%==============================================================
+\section{Compiling this manual}
+\label{sec:compile}
+%==============================================================
+
+From the \fp{docs/} folder (the first page loads \fp{../image.png}):
+
+\begin{lstlisting}[language=bash]
+cd docs
+pdflatex BrainIAC_Repo_Manual.tex
+pdflatex BrainIAC_Repo_Manual.tex     # second pass builds the table of contents
+\end{lstlisting}
+
+If you move the \fp{.tex} file, keep \fp{image.png} reachable through the \code{\graphicspath} line near the top of the file.
+
+%==============================================================
+\appendix
+\section{One-page cheat sheet}
+%==============================================================
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}p{3.1cm}X@{}}
+\toprule
+\textbf{I want to\ldots} & \textbf{Do this (from \fp{src/})}\\
+\midrule
+Run everything & \code{python run_assignment_pipeline.py}\\
+Run everything except training & \code{python run_assignment_pipeline.py --skip-finetune}\\
+Task 1 & \code{python extract_features.py --checkpoint checkpoints/BrainIAC.ckpt --output features/pretrained.npz}\\
+Task 2 & \code{python linear_probe.py --features features/pretrained.npz --output-dir results/pretrained}\\
+Task 3 & \code{python finetune_simclr.py --epochs 50 --batch-size 8}\\
+Task 4 & \code{python extract_features.py --checkpoint checkpoints/BrainIAC_simclr_finetuned.ckpt --output features/adapted.npz}, then \code{python linear_probe.py --features features/adapted.npz --output-dir results/adapted}\\
+Tasks 2 + 4 at once & \code{python test_linear_probe.py} (add \code{--skip-extract} to reuse features)\\
+See the comparison & \code{python compare_results.py}\\
+Check a checkpoint loads & \code{python load_brainiac.py --checkpoint checkpoints/BrainIAC.ckpt --device cpu}\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection*{Where each output lands}
+
+\begin{center}
+\begin{tabular}{@{}p{4.2cm}p{10.3cm}@{}}
+\toprule
+\textbf{Output} & \textbf{Location}\\
+\midrule
+Pretrained features & \fp{src/features/pretrained.npz}\\
+Adapted features & \fp{src/features/adapted.npz}\\
+Best / last adapted weights & \fp{src/checkpoints/BrainIAC_simclr_finetuned.ckpt} / \fp{..._last.ckpt}\\
+Pretrained metrics & \fp{src/results/pretrained/}\\
+Adapted metrics & \fp{src/results/adapted/}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\end{document}

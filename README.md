@@ -2,6 +2,31 @@
 
 This repository implements the 4-task evaluation investigating whether pretraining with contrastive learning on structural brain MRI provides transferable representations for 3-class CN/MCI/AD classification, and whether further SimCLR adaptation on the dataset improves performance.
 
+**Reference:** [A generalizable foundation model for analysis of human brain MRI](https://www.nature.com/articles/s41593-026-02202-6) (BrainIAC).
+
+**Classes:** label `0` = CN (cognitively normal), `1` = MCI, `2` = AD.
+
+## Assignment requirements (checklist)
+
+| Requirement | Implementation | Script / output |
+| :--- | :--- | :--- |
+| Load pretrained **BrainIAC** encoder; extract latent features per slice with recommended preprocessing | Frozen ViT backbone (`load_brainiac.py`, `model.py`); `prepare_slice` + `channels_to_volume` (96³ input) | `extract_features.py` → `features/pretrained.npz` |
+| **Linear probe:** freeze encoder; train linear layer on train features; **3-class** CN/MCI/AD; evaluate on test | `LogisticRegression` on scaled 768-d features (`linear_probe.py`) | `results/pretrained/metrics.txt`, `confusion_matrix_*.csv` |
+| **Fine-tune:** continue **SimCLR** contrastive learning on **training MRI only** | NT-Xent + augmentations; train/val from `brain_train_*`; **test held out** (`finetune_simclr.py`) | `checkpoints/BrainIAC_simclr_finetuned.ckpt` |
+| **Post fine-tune:** freeze adapted encoder; extract features; repeat linear probe experiments | Same pipeline as tasks 1–2 with adapted checkpoint | `features/adapted.npz`, `results/adapted/metrics.txt` |
+| **Report metrics:** accuracy, precision, recall, AUROC, F1, confusion matrix | Macro-averaged classification metrics + CSV/txt exports | `linear_probe.py`; compare runs with `compare_results.py` |
+
+Run **all four tasks** end to end:
+
+```bash
+cd src
+python run_assignment_pipeline.py --batch-size 4 --val-fraction 0.2 --seed 0
+```
+
+*(Add `--skip-finetune` if `BrainIAC_simclr_finetuned.ckpt` is already trained. Use `--device cpu` when no GPU is available.)*
+
+**Written report note:** This codebase compares the **BrainIAC MRI foundation encoder** before vs after **dataset-specific SimCLR adaptation**. A full answer to “MRI foundation vs natural-image pretraining” should cite BrainIAC vs ImageNet/natural-image baselines from the paper and related work; that comparison is analytical (not a third model trained in this repo).
+
 ## Checkpoints and Dataset Downloads
 
 Because model checkpoints and raw array datasets exceed GitHub's 100 MB file limit, download them from Dropbox:
@@ -75,3 +100,9 @@ python test_linear_probe.py --batch-size 4 --val-fraction 0.2 --seed 0
 ```
 
 *(Add `--skip-extract` if `features/pretrained.npz` and `features/adapted.npz` have already been generated).*
+
+After both probes are run, summarize whether adaptation helped:
+
+```bash
+python compare_results.py
+```

@@ -62,29 +62,25 @@ def format_report(metrics):
     )
 
 
-def parse_args():
-    parser = argparse.ArgumentParser(description="Linear probe on frozen BrainIAC features")
-    parser.add_argument("--features", type=str, required=True)
-    parser.add_argument("--output-dir", type=str, required=True)
-    parser.add_argument("--seed", type=int, default=0)
-    return parser.parse_args()
+CLASS_NAMES = ("CN", "MCI", "AD")
 
 
-def main():
-    args = parse_args()
-    features_path = Path(args.features)
+def evaluate_probe(features_path, output_dir, seed=0, print_reports=True):
+    """Fit a linear 3-class probe on train features; score val and test."""
+    features_path = Path(features_path)
     if not features_path.is_file():
-        raise SystemExit(f"Missing features: {features_path}")
-    output_dir = Path(args.output_dir)
+        raise FileNotFoundError(f"Missing features: {features_path}")
+    output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
     data = np.load(features_path)
     assert_feature_splits_disjoint(data)
     scaler = StandardScaler()
     x_train = scaler.fit_transform(data["train_features"])
-    classifier = LogisticRegression(max_iter=2000, random_state=args.seed)
+    classifier = LogisticRegression(max_iter=2000, random_state=seed)
     classifier.fit(x_train, data["train_labels"])
 
+    report = {"class_names": list(CLASS_NAMES)}
     reports = []
     for split_name in ("val", "test"):
         metrics = score_split(
@@ -95,7 +91,8 @@ def main():
             data[f"{split_name}_labels"],
         )
         text = format_report(metrics)
-        print(text)
+        if print_reports:
+            print(text)
         reports.append(text)
         np.savetxt(
             output_dir / f"confusion_matrix_{split_name}.csv",
@@ -103,8 +100,27 @@ def main():
             delimiter=",",
             fmt="%d",
         )
+        report[split_name] = {
+            key: (value.tolist() if hasattr(value, "tolist") else value)
+            for key, value in metrics.items()
+        }
     (output_dir / "metrics.txt").write_text("".join(reports), encoding="utf-8")
-    print(f"saved {output_dir / 'metrics.txt'}")
+    if print_reports:
+        print(f"saved {output_dir / 'metrics.txt'}")
+    return report
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="Linear probe on frozen BrainIAC features")
+    parser.add_argument("--features", type=str, required=True)
+    parser.add_argument("--output-dir", type=str, required=True)
+    parser.add_argument("--seed", type=int, default=0)
+    return parser.parse_args()
+
+
+def main():
+    args = parse_args()
+    evaluate_probe(args.features, args.output_dir, seed=args.seed, print_reports=True)
 
 
 if __name__ == "__main__":

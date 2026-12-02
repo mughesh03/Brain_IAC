@@ -30,3 +30,10 @@ venv/
 env/
 .vscode/
 .idea/
+
+# LaTeX build artifacts (the PDF itself is kept)
+docs/*.aux
+docs/*.log
+docs/*.toc
+docs/*.out
+docs/*.synctex.gz
